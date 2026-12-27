@@ -15,7 +15,10 @@ except Exception as _runtime_error:
 	def tick():
 		text = op("/project1/selene/modes/terminal_text")
 		if text is not None:
-			text.par.text = "SELENE MACHINE\nRUNTIME FILE MISSING\nSAVE THE PROJECT IN THE SELENE FOLDER"
+			text.par.text = "RUNTIME FILE MISSING\nSAVE THE PROJECT IN THE SELENE FOLDER"
+		banner = op("/project1/selene/modes/terminal_banner")
+		if banner is not None:
+			banner.par.text = "SELENE MACHINE"
 		return
 
 	def handle_key(key, state):

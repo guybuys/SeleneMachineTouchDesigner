@@ -7,15 +7,25 @@ import traceback
 
 
 ROOT = "/project1/selene"
-BOOT_LINES = [
-    "SELENE MACHINE BIOS  1.0",
-    "PHOSPHOR TUBE ................ OK",
-    "VECTOR MEMORY ................ 64K",
-    "AUDIO BUS .................... OK",
-    "OSC LISTENER ................. ARM",
-    "SHOW LINK .................... STANDBY",
+# Zelfde logo als logo_ascii.txt. De figlet-C van MACHINE las op de buis als een O.
+BANNER_LINES = [
+    "  _____ _____ _     _____ _   _ _____",
+    " / ____| ____| |   | ____| \\ | | ____|",
+    " \\___ \\|  _| | |   |  _| |  \\| |  _|",
+    "  ___) | |___| |___| |___| |\\  | |___",
+    " |____/|_____|_____|_____|_| \\_|_____|",
     "",
-    "BOOT COMPLETE",
+    "           M A C H I N E",
+]
+TITLE_HOLD = 1.8
+BOOT_LINES = [
+    "BIOS 1.0",
+    "PHOSPHOR TUBE ........ OK",
+    "VECTOR MEMORY ........ 64K",
+    "AUDIO BUS ............ OK",
+    "OSC LISTENER ......... ARM",
+    "SHOW LINK ............ STANDBY",
+    "",
     "READY",
 ]
 
@@ -27,6 +37,8 @@ STATE = {
     "playlist_error": "",
     "boot_started": 0.0,
     "boot_done": False,
+    "title_was_only": False,
+    "power_was_on": True,
     "last_mode": "",
     "beat_time": -1000.0,
     "beat_period": 0.8,
@@ -304,8 +316,43 @@ def _update_trigger():
         previous = current
 
 
+def _banner_text():
+    # De titel staat meteen leesbaar. De bootregels volgen pas na TITLE_HOLD.
+    return "\n".join(BANNER_LINES)
+
+
+def _title_only():
+    return (_now() - STATE["boot_started"]) < TITLE_HOLD
+
+
+def _place_banner(banner, intro):
+    if banner is None:
+        return
+    # Deze Text TOP gebruikt linksboven als anker. Centreer daarom zelf,
+    # anders schuift de titel links van het beeld.
+    banner.par.alignx = "left"
+    banner.par.aligny = "top"
+    banner.par.fontsizex = 32 if intro else 26
+    if not intro:
+        banner.par.position1 = 36
+        banner.par.position2 = -36
+        return
+    try:
+        banner.cook(force=True)
+        width = float(banner.textWidth)
+        height = float(banner.textHeight)
+    except Exception:
+        width = 920.0
+        height = 220.0
+    banner.par.position1 = max(12.0, (1024.0 - width) * 0.5)
+    # Grotere Y schuift omhoog. Een negatieve waarde laat de titel zakken.
+    banner.par.position2 = -max(24.0, (768.0 - height) * 0.42)
+
+
 def _terminal_text():
-    elapsed = max(0.0, _now() - STATE["boot_started"])
+    elapsed = max(0.0, _now() - STATE["boot_started"] - TITLE_HOLD)
+    if elapsed <= 0.0:
+        return ""
     chars_per_second = 42.0
     budget = int(elapsed * chars_per_second)
     lines = []
@@ -397,6 +444,9 @@ def _update_look(comp, dt):
         decay.par.brightness1 = 0.22 if mode == "terminal" else 0.78
 
     target = 1.0 if bool(comp.par.Power.eval()) else 0.0
+    if target > 0.5 and not STATE["power_was_on"] and mode == "terminal":
+        _restart_boot()
+    STATE["power_was_on"] = target > 0.5
     STATE["power_target"] = target
     if STATE["power"] < target:
         STATE["power"] = min(target, STATE["power"] + dt / 0.55)
@@ -416,14 +466,33 @@ def _update_look(comp, dt):
     _uniform(heart, "uPeriod", STATE["beat_period"])
     _uniform(heart, "uFlash", STATE["flash"])
     _uniform(tube, "uTime", _now())
-    _uniform(tube, "uBarrel", 1.0 if bool(comp.par.Barrel.eval()) else 0.0)
+    barrel_amount = 0.0
+    if bool(comp.par.Barrel.eval()):
+        barrel_amount = 0.10
+        if hasattr(comp.par, "Barrelamount"):
+            barrel_amount = float(comp.par.Barrelamount.eval())
+    _uniform(tube, "uBarrel", barrel_amount)
     _uniform(tube, "uRoll", 1.0 if bool(comp.par.Roll.eval()) else 0.0)
     _uniform(tube, "uPower", STATE["power"])
     _uniform(tube, "uFlash", STATE["flash"])
 
+    banner = op(ROOT + "/modes/terminal_banner")
     text = op(ROOT + "/modes/terminal_text")
-    if text is not None and mode == "terminal":
-        text.par.text = _terminal_text()
+    if mode == "terminal":
+        intro = _title_only()
+        if STATE["title_was_only"] and not intro:
+            _reset_trails()
+        STATE["title_was_only"] = intro
+        if banner is not None:
+            banner.par.text = _banner_text()
+            _place_banner(banner, intro)
+        if text is not None:
+            text.par.text = _terminal_text()
+            if banner is not None and not intro:
+                try:
+                    text.par.position2 = float(banner.par.position2.eval()) - float(banner.textHeight) - 28.0
+                except Exception:
+                    text.par.position2 = -250
 
     osc = op(ROOT + "/io/oscin")
     if osc is not None and hasattr(comp.par, "Oscport"):

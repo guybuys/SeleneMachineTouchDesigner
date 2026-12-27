@@ -21,12 +21,39 @@ void main()
 	vec2 uv = vUV.st;
 
 	if (uBarrel > 0.001)
-		uv = barrel(uv, 0.22 * uBarrel);
+		uv = barrel(uv, uBarrel);
+	// Raster position after the glass curve, before the picture slips.
+	// The blanking bar is part of that raster, so it has to use this y.
+	float glassY = uv.y;
 
+	float rollShade = 1.0;
+	float rollGlow = 0.0;
 	if (uRoll > 0.001)
 	{
-		float slip = fract(uTime * 0.35) * uRoll;
-		uv.y = fract(uv.y + slip);
+		// Lost vertical hold: the picture hunts, catches, then slips.
+		// A steady wrap would only look like a scroll.
+		float t = uTime;
+		float cycle = fract(t * 0.21);
+		float locked = smoothstep(0.02, 0.07, cycle) * (1.0 - smoothstep(0.36, 0.48, cycle));
+		float slip = smoothstep(0.46, 0.60, cycle);
+		float coast = slip * (0.2 + 0.8 * smoothstep(0.60, 0.96, cycle));
+		float travel = coast * (cycle - 0.46) * 1.65;
+		travel += sin(t * 0.63) * 0.028 * (1.0 - locked);
+		float shake = (sin(t * 47.0) + 0.6 * sin(t * 79.0)) * 0.0032 * (1.0 - locked);
+		float offset = (travel + shake) * uRoll;
+		uv.y = fract(uv.y + offset);
+
+		// Vertical blanking bar, curved with the glass, with a torn sync edge.
+		float bar = fract(t * 0.145 + travel * 0.4);
+		float dist = abs(glassY - bar);
+		dist = min(dist, 1.0 - dist);
+		float band = 1.0 - smoothstep(0.010, 0.046, dist);
+		float edge = 1.0 - smoothstep(0.003, 0.012, abs(dist - 0.018));
+		rollShade = 1.0 - band * 0.9 * uRoll;
+		rollGlow = edge * 0.42 * uRoll;
+		float tear = band * (1.0 - smoothstep(0.0, 0.028, abs(dist - 0.026)));
+		uv.x += (0.016 + sin(t * 58.0) * 0.012) * tear * uRoll;
+		uv.x += sin(t * 31.0 + glassY * 16.0) * 0.0028 * (1.0 - locked) * uRoll;
 	}
 
 	// Collapse toward a horizontal line as the tube powers down.
@@ -56,8 +83,11 @@ void main()
 	float vignette = smoothstep(1.25, 0.35, length((vUV.st - 0.5) * vec2(1.15, 1.35)));
 	float noise = fract(sin(dot(vUV.st * uTime, vec2(12.9898, 78.233))) * 43758.5453);
 	luma = luma * scan * grille * vignette;
+	luma = luma * rollShade + rollGlow;
 	luma += (noise - 0.5) * 0.015;
 	luma += clamp(uFlash, 0.0, 1.0) * 0.12;
+	// Unlit P31 glass stays faintly green. A dead black reads as a flat panel.
+	luma += 0.07 * scan * grille * vignette;
 
 	vec3 phosphor = vec3(0.18, 1.0, 0.32) * luma;
 	phosphor += vec3(0.55, 1.0, 0.62) * pow(max(luma - 0.75, 0.0), 1.4);

@@ -1,6 +1,6 @@
 # Selene Machine
 
-Groen fosforscherm voor de Selene Machine. Deze laptop toont het scherm van het decor: een terminal die opstart, een oscilloscoop en een hartslagmonitor. Alle modes delen dezelfde buis, met optionele bolle vervorming, een rollend beeld en een uitzet-animatie naar een lijn.
+Groen fosforscherm voor de Selene Machine. Deze laptop toont het scherm van het decor: een terminal die opstart, een oscilloscoop en een hartslagmonitor. Alle modes delen dezelfde buis, met optionele bolle vervorming, een verlies van verticale sync en een uitzet-animatie naar een lijn. Het glas blijft donkergroen waar geen tekst of lijn staat. Bij uitzetten wordt het zwart.
 
 TouchDesigner maakt het netwerk zelf aan. Het `.toe`-bestand ontstaat op de Windows-laptop, in deze map.
 
@@ -27,19 +27,19 @@ De timeline moet spelen. Staat die op pauze, dan beweegt het beeld niet.
 
 | Toets | Actie |
 | --- | --- |
-| 1 | Terminal, start de boot opnieuw |
+| 1 | Terminal, start de boot opnieuw. Eerst staat SELENE MACHINE groot, daarna komt de tekst |
 | 2 | Oscilloscoop |
 | 3 | Hartslagmonitor |
 | [ en ] | Vorige en volgende song uit de playlist |
-| B | Bol glas aan of uit |
-| R | Rollend beeld aan of uit |
-| P | Scherm uit of aan, met de lijn-animatie |
+| B | Bol glas aan of uit. De mate staat op de component bij **Barrel amount** |
+| R | Verticale sync kwijt: het beeld hapert, zakt weg en een syncbalk loopt door het beeld |
+| P | Scherm uit of aan, met de lijn-animatie. Bij aanzetten in de terminal komt eerst de titel |
 | K | Kick, voor de hartslag |
 | N | Snare, korte flits |
 | A | Wissel tussen testsignaal en audio-ingang |
 | O | Open het schermvenster |
 
-Dezelfde bediening staat als parameters op `/project1/selene`.
+Dezelfde bediening staat als parameters op `/project1/selene`. **Barrel amount** bepaalt hoe bol het glas staat. `0` is vlak, `0.10` is de standaard, hoger is boller.
 
 ## Playlist
 

@@ -52,7 +52,21 @@ def make(parent, optype, name, x, y):
 
 
 def wire(src, dst, index=0):
-    src.outputConnectors[0].connect(dst.inputConnectors[index])
+    if src.parent().path != dst.parent().path:
+        raise RuntimeError(
+            "Kan %s niet verbinden met %s: operators moeten in dezelfde COMP staan."
+            % (src.path, dst.path)
+        )
+    connectors = dst.inputConnectors
+    if index >= len(connectors):
+        raise RuntimeError("%s heeft geen input %d." % (dst.path, index))
+    src.outputConnectors[0].connect(connectors[index])
+    inputs = list(dst.inputs)
+    connected = inputs[index] if index < len(inputs) else None
+    if connected is None or connected.path != src.path:
+        raise RuntimeError(
+            "Verbinding mislukt: %s -> %s input %d." % (src.path, dst.path, index)
+        )
 
 
 def set_resolution(node):
@@ -116,7 +130,15 @@ def add_controls(comp):
     audio.default = "test"
 
     page.appendToggle("Barrel", label="Barrel glass")
-    page.appendToggle("Roll", label="Rolling picture")
+    amount = page.appendFloat("Barrelamount", label="Barrel amount")[0]
+    amount.default = 0.10
+    amount.normMin = 0.0
+    amount.normMax = 0.30
+    amount.min = 0.0
+    amount.max = 0.40
+    amount.clampMin = True
+    amount.clampMax = True
+    page.appendToggle("Roll", label="Vertical hold")
     power = page.appendToggle("Power", label="Screen power")[0]
     power.default = True
 
@@ -146,6 +168,7 @@ def add_controls(comp):
     comp.par.Mode = "terminal"
     comp.par.Audiosource = "test"
     comp.par.Power = True
+    comp.par.Barrelamount = 0.10
     comp.par.Scopegain = 1.0
     comp.par.Oscport = 9000
     comp.par.Playlist = "playlists/selene.json"
@@ -201,17 +224,40 @@ def build_audio(comp):
 def build_modes(comp, root):
     modes = make(comp, baseCOMP, "modes", -200, 200)
 
+    banner = make(modes, textTOP, "terminal_banner", 0, 340)
+    set_resolution(banner)
+    set_par(banner, "font", "Courier New")
+    set_par(banner, "fontsizex", 26)
+    set_par(banner, "keepfontratio", True)
+    set_par(banner, "alignx", "left")
+    set_par(banner, "aligny", "top")
+    set_par(banner, "positionunit", "pixels")
+    set_par(banner, "position1", 36)
+    # Grotere Y schuift de tekst omhoog. -36 laat de titel met marge staan.
+    set_par(banner, "position2", -36)
+    set_par(banner, "wordwrap", False)
+    set_par(banner, "fontcolorr", 0.75)
+    set_par(banner, "fontcolorg", 1.0)
+    set_par(banner, "fontcolorb", 0.78)
+    set_par(banner, "bgcolorr", 0.0)
+    set_par(banner, "bgcolorg", 0.0)
+    set_par(banner, "bgcolorb", 0.0)
+    set_par(banner, "bgalpha", 1.0)
+    banner.par.text = "SELENE\nMACHINE"
+
     text = make(modes, textTOP, "terminal_text", 0, 220)
     set_resolution(text)
     set_par(text, "font", "Courier New")
-    set_par(text, "fontsizex", 22)
+    set_par(text, "fontsizex", 18)
     set_par(text, "keepfontratio", True)
     set_par(text, "alignx", "left")
     set_par(text, "aligny", "top")
     set_par(text, "positionunit", "pixels")
     set_par(text, "position1", 56)
-    set_par(text, "position2", 700)
-    set_par(text, "wordwrap", True)
+    # De boottekst begint onder de ASCII-titel. De runtime zet dit
+    # bij zodra de titel zijn hoogte heeft.
+    set_par(text, "position2", -270)
+    set_par(text, "wordwrap", False)
     set_par(text, "fontcolorr", 0.75)
     set_par(text, "fontcolorg", 1.0)
     set_par(text, "fontcolorb", 0.78)
@@ -219,7 +265,12 @@ def build_modes(comp, root):
     set_par(text, "bgcolorg", 0.0)
     set_par(text, "bgcolorb", 0.0)
     set_par(text, "bgalpha", 1.0)
-    text.par.text = "SELENE MACHINE"
+    text.par.text = "BIOS 1.0"
+
+    terminal = make(modes, compositeTOP, "terminal", 220, 280)
+    set_par(terminal, "operand", "add")
+    wire(banner, terminal, 0)
+    wire(text, terminal, 1)
 
     wave = make(modes, choptoTOP, "wave", 0, 40)
     set_par(wave, "chop", comp.path + "/audio/trail")
@@ -239,7 +290,7 @@ def build_modes(comp, root):
     setup_vectors(heart, ["uTime", "uBeatAge", "uPeriod", "uFlash"])
 
     switch = make(modes, switchTOP, "switch", 460, 40)
-    wire(text, switch, 0)
+    wire(terminal, switch, 0)
     wire(scope, switch, 1)
     wire(heart, switch, 2)
     set_par(switch, "index", 0)
@@ -249,9 +300,15 @@ def build_modes(comp, root):
 def build_fx(comp, root, source):
     fx = make(comp, baseCOMP, "fx", 200, 200)
 
+    # modes and fx are sibling COMPs, so a wire cannot cross that boundary.
+    # Select TOP pulls the picture in by path, the same way chopto TOP reads audio.
+    picture = make(fx, selectTOP, "picture", -180, 40)
+    if not set_par(picture, "top", source.path):
+        raise RuntimeError("Select TOP mist parameter top: %s" % picture.path)
+
     phosphor = make(fx, feedbackTOP, "phosphor", 0, 40)
     set_par(phosphor, "format", "rgba16float")
-    wire(source, phosphor, 0)
+    wire(picture, phosphor, 0)
 
     soften = make(fx, blurTOP, "soften", 180, 40)
     if not set_par(soften, "size", 2.0):
@@ -266,7 +323,7 @@ def build_fx(comp, root, source):
     hold = make(fx, compositeTOP, "hold", 540, 80)
     set_par(hold, "operand", "add")
     wire(decay, hold, 0)
-    wire(source, hold, 1)
+    wire(picture, hold, 1)
     set_par(phosphor, "top", hold.path)
 
     glow = make(fx, blurTOP, "glow", 540, -40)
@@ -368,6 +425,15 @@ def build():
         set_par(perform, "borders", False)
 
     status.text = "Selene Machine gebouwd. Druk 1, 2 of 3 om een mode te kiezen."
+    try:
+        picture.cook(force=True)
+    except Exception as exc:
+        print("[selene] cook:", exc)
+    errors = comp.errors(recurse=True)
+    if errors:
+        print("[selene] fouten na bouwen:")
+        print(errors)
+        raise RuntimeError("Het netwerk is gebouwd, maar er staan nog operatorfouten.")
     print("[selene] Netwerk staat in", comp.path)
     print("[selene] Open het scherm met de pulse Open screen, of toets O.")
     print("[selene] Sla het project opnieuw op.")
