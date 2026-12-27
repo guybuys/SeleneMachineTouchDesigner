@@ -1,0 +1,26 @@
+{
+  "show": "Selene",
+  "songs": [
+    {
+      "id": "opstart",
+      "title": "Opstart",
+      "mode": "terminal",
+      "barrel": false,
+      "roll": false
+    },
+    {
+      "id": "scoop",
+      "title": "Scoop",
+      "mode": "scope",
+      "barrel": true,
+      "roll": false
+    },
+    {
+      "id": "hartslag",
+      "title": "Hartslag",
+      "mode": "heartbeat",
+      "barrel": false,
+      "roll": false
+    }
+  ]
+}
