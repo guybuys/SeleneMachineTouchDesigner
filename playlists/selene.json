@@ -3,21 +3,21 @@
   "songs": [
     {
       "id": "opstart",
-      "title": "Opstart",
+      "title": "OSMOSIS",
       "mode": "terminal",
       "barrel": false,
       "roll": false
     },
     {
       "id": "scoop",
-      "title": "Scoop",
+      "title": "Let's dance it all away",
       "mode": "scope",
       "barrel": true,
       "roll": false
     },
     {
       "id": "hartslag",
-      "title": "Hartslag",
+      "title": "Beats Of Love",
       "mode": "heartbeat",
       "barrel": false,
       "roll": false

@@ -34,7 +34,7 @@ De timeline moet spelen. Staat die op pauze, dan beweegt het beeld niet.
 | B | Bol glas aan of uit. De mate staat op de component bij **Barrel amount** |
 | R | Verticale sync kwijt: het beeld hapert, zakt weg en een syncbalk loopt door het beeld |
 | P | Scherm uit of aan, met de lijn-animatie. Bij aanzetten in de terminal komt eerst de titel |
-| K | Kick, voor de hartslag |
+| K | Kick. De hartslagmonitor tekent een vlakke lijn en wijkt alleen uit bij een kick |
 | N | Snare, korte flits |
 | A | Wissel tussen testsignaal en audio-ingang |
 | O | Open het schermvenster |
@@ -74,7 +74,7 @@ De laptop luistert op UDP-poort **9000**. Windows Firewall moet die poort toelat
 | `/selene/song` | song-id, titel, of index vanaf 0 |
 | `/selene/next` | volgende song |
 | `/selene/prev` | vorige song |
-| `/selene/kick` | trigger, of `1` |
+| `/selene/kick` | trigger, of `1`. Twee kicks kort na elkaar worden een zachte en een sterkere uitslag |
 | `/selene/snare` | trigger, of `1` |
 | `/selene/fx/barrel` | `1` of `0` |
 | `/selene/fx/roll` | `1` of `0` |

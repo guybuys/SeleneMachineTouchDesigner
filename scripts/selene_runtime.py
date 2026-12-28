@@ -2,6 +2,7 @@
 # TouchDesigner provides op, project, absTime.
 
 import importlib.util
+import math
 import os
 import traceback
 
@@ -42,6 +43,10 @@ STATE = {
     "last_mode": "",
     "beat_time": -1000.0,
     "beat_period": 0.8,
+    "heart_trace": None,
+    "heart_pos": 0.0,
+    "heart_written": 0,
+    "heart_pulses": None,
     "flash": 0.0,
     "power": 1.0,
     "power_target": 1.0,
@@ -187,11 +192,13 @@ def apply_command(command):
     if kind == "kick":
         now = _now()
         previous = STATE["beat_time"]
-        if previous > 0.0:
-            gap = now - previous
-            if 0.28 <= gap <= 1.6:
-                STATE["beat_period"] = gap
+        gap = now - previous if previous > 0.0 else 99.0
+        # Two sixteenths at about 75 bpm: the pickup is softer, the second hit is the beat.
+        amplitude = 1.0 if gap < 0.36 else 0.55
+        if 0.40 <= gap <= 1.6:
+            STATE["beat_period"] = gap
         STATE["beat_time"] = now
+        _heart_kick(amplitude)
         return
 
     if kind == "snare":
@@ -297,6 +304,131 @@ def _uniform(glsl, name, *values):
             if value_par is not None:
                 value_par.val = float(value)
         return
+
+
+HEART_SAMPLES = 960
+HEART_SWEEP = 6.0
+# Shorter than the 0.2 s gap between the two sixteenths, so the pair stays separate.
+HEART_PULSE = 0.12
+
+
+def heart_samples():
+    _heart_ready()
+    return STATE["heart_trace"]
+
+
+def heart_head():
+    _heart_ready()
+    return (STATE["heart_pos"] % HEART_SAMPLES) / float(HEART_SAMPLES)
+
+
+def _heart_ready():
+    if STATE["heart_trace"] is None or len(STATE["heart_trace"]) != HEART_SAMPLES:
+        STATE["heart_trace"] = [0.0] * HEART_SAMPLES
+        STATE["heart_pos"] = 0.0
+        STATE["heart_written"] = 0
+        STATE["heart_pulses"] = []
+
+
+def _heart_kick(amplitude):
+    _heart_ready()
+    STATE["heart_pulses"].append({"at": STATE["heart_pos"], "amp": float(amplitude)})
+
+
+def _pulse_value(age, amplitude):
+    if age < 0.0 or age > HEART_PULSE:
+        return 0.0
+    # One rounded hump. A narrow gaussian drew a vertical needle on the slow sweep.
+    phase = age / HEART_PULSE
+    bump = 0.5 - 0.5 * math.cos(2.0 * math.pi * phase)
+    return amplitude * bump
+
+
+def _advance_heart(dt):
+    _heart_ready()
+    STATE["heart_pos"] += max(0.0, dt) / HEART_SWEEP * HEART_SAMPLES
+    target = int(STATE["heart_pos"])
+    pulses = STATE["heart_pulses"]
+    trace = STATE["heart_trace"]
+    # Catch up sample by sample so a slow frame still draws a continuous line.
+    steps = 0
+    while STATE["heart_written"] < target and steps < HEART_SAMPLES:
+        index = STATE["heart_written"]
+        value = 0.0
+        alive = []
+        for pulse in pulses:
+            age = (index - pulse["at"]) / float(HEART_SAMPLES) * HEART_SWEEP
+            value += _pulse_value(age, pulse["amp"])
+            if age <= HEART_PULSE + 0.02:
+                alive.append(pulse)
+        pulses = alive
+        trace[index % HEART_SAMPLES] = value
+        STATE["heart_written"] = index + 1
+        steps += 1
+    STATE["heart_pulses"] = pulses
+    source = op(ROOT + "/modes/heart_src")
+    if source is not None:
+        source.cook(force=True)
+
+
+def _ensure_heart_trace():
+    modes = op(ROOT + "/modes")
+    heart = op(ROOT + "/modes/heart_draw")
+    if modes is None or heart is None:
+        return
+    callbacks = modes.op("heart_src_callbacks")
+    if callbacks is None:
+        callbacks = modes.create(textDAT, "heart_src_callbacks")
+        callbacks.nodeX = 0
+        callbacks.nodeY = -220
+    path = os.path.join(project.folder, "scripts", "callbacks", "heart.py")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        if callbacks.text != text:
+            callbacks.text = text
+    except OSError:
+        return
+    source = modes.op("heart_src")
+    if source is None:
+        source = modes.create(scriptCHOP, "heart_src")
+        source.nodeX = 0
+        source.nodeY = -120
+    source.par.callbacks = callbacks.name
+    wave = modes.op("heart_wave")
+    if wave is None:
+        wave = modes.create(choptoTOP, "heart_wave")
+        wave.nodeX = 0
+        wave.nodeY = -180
+    wave.par.chop = source.path
+    if hasattr(wave.par, "dataformat"):
+        wave.par.dataformat = "r"
+    if not heart.inputs or heart.inputs[0] != wave:
+        wave.outputConnectors[0].connect(heart.inputConnectors[0])
+    if hasattr(heart.par, "format"):
+        heart.par.format = "rgba8fixed"
+    # The sweep head is a new uniform. Old beat uniforms can stay unused.
+    named = False
+    for index in range(16):
+        name_par = getattr(heart.par, "vec%dname" % index, None)
+        if name_par is None:
+            break
+        if str(name_par.eval()) == "uHead":
+            named = True
+            break
+    if not named:
+        try:
+            if int(heart.seq.vec.numBlocks) < 5:
+                heart.seq.vec.numBlocks = 5
+        except Exception:
+            pass
+        for index in range(16):
+            name_par = getattr(heart.par, "vec%dname" % index, None)
+            if name_par is None:
+                break
+            if not str(name_par.eval()):
+                name_par.val = "uHead"
+                break
 
 
 def _update_trigger():
@@ -429,6 +561,8 @@ def _update_look(comp, dt):
     if mode != STATE["last_mode"]:
         if mode == "terminal":
             _restart_boot()
+        if mode == "heartbeat":
+            STATE["heart_trace"] = None
         _reset_trails()
         STATE["last_mode"] = mode
 
@@ -439,9 +573,35 @@ def _update_look(comp, dt):
 
     decay = op(ROOT + "/fx/decay")
     if decay is not None:
-        # Terminal stays readable. Scope and heartbeat keep a short phosphor tail.
+        # Terminal stays readable. The scope keeps a short tail. The heartbeat sweep
+        # stays clean, so an old write head does not smear across the trace.
         # Brightness fades the previous frame. Opacity alone would not dim an Add composite.
-        decay.par.brightness1 = 0.22 if mode == "terminal" else 0.78
+        if mode == "terminal":
+            decay.par.brightness1 = 0.22
+        elif mode == "scope":
+            decay.par.brightness1 = 0.52
+        else:
+            decay.par.brightness1 = 0.18
+
+    glow = op(ROOT + "/fx/glow")
+    if glow is not None:
+        # The shared glow is wide enough for text. On the heartbeat even a
+        # small blur fattened the baseline until the scanlines split it.
+        glow_size = 1.0 if mode == "heartbeat" else 8.0
+        if hasattr(glow.par, "size"):
+            glow.par.size = glow_size
+        elif hasattr(glow.par, "filtersize"):
+            glow.par.filtersize = glow_size
+
+    soften = op(ROOT + "/fx/soften")
+    if soften is not None:
+        # Phosphor soften is shared. A tighter blur keeps the heartbeat trail
+        # from widening into the next scanline.
+        soften_size = 1.0 if mode == "heartbeat" else 2.0
+        if hasattr(soften.par, "size"):
+            soften.par.size = soften_size
+        elif hasattr(soften.par, "filtersize"):
+            soften.par.filtersize = soften_size
 
     target = 1.0 if bool(comp.par.Power.eval()) else 0.0
     if target > 0.5 and not STATE["power_was_on"] and mode == "terminal":
@@ -460,10 +620,8 @@ def _update_look(comp, dt):
     tube = op(ROOT + "/fx/tube")
     _uniform(scope, "uTrig", STATE["trigger"])
     _uniform(scope, "uGain", 1.0)
-    beat_age = _now() - STATE["beat_time"]
-    _uniform(heart, "uTime", _now())
-    _uniform(heart, "uBeatAge", beat_age)
-    _uniform(heart, "uPeriod", STATE["beat_period"])
+    _ensure_heart_trace()
+    _uniform(heart, "uHead", heart_head())
     _uniform(heart, "uFlash", STATE["flash"])
     _uniform(tube, "uTime", _now())
     barrel_amount = 0.0
@@ -506,6 +664,7 @@ def start():
         STATE["started"] = True
         STATE["last_tick"] = _now()
         STATE["beat_time"] = -1000.0
+        STATE["heart_trace"] = None
         reload_playlist(force=True)
         song = current_song()
         _apply_song(song)
@@ -531,6 +690,7 @@ def tick():
         _update_audio(comp)
         if str(comp.par.Mode.eval()) == "scope":
             _update_trigger()
+        _advance_heart(dt)
         _update_look(comp, dt)
     except Exception:
         _log(traceback.format_exc())

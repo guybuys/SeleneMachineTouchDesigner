@@ -280,14 +280,26 @@ def build_modes(comp, root):
     scope = make(modes, glslTOP, "scope_draw", 220, 40)
     set_par(scope, "pixeldat", scope_shader.name)
     set_resolution(scope)
+    # The wave input is mono. Leaving the GLSL TOP on that format makes the
+    # tube inherit one channel, so the scope turns gray instead of phosphor green.
+    set_par(scope, "format", "rgba8fixed")
     wire(wave, scope, 0)
     setup_vectors(scope, ["uTrig", "uGain"])
+
+    heart_callbacks = write_dat(modes, "heart_src_callbacks", read_text(root, "scripts", "callbacks", "heart.py"), 0, -220)
+    heart_src = make(modes, scriptCHOP, "heart_src", 0, -120)
+    set_par(heart_src, "callbacks", heart_callbacks.name)
+    heart_wave = make(modes, choptoTOP, "heart_wave", 0, -180)
+    set_par(heart_wave, "chop", heart_src.path)
+    set_par(heart_wave, "dataformat", "r")
 
     heart_shader = write_dat(modes, "heart_shader", read_text(root, "shaders", "heartbeat.frag"), 0, -160)
     heart = make(modes, glslTOP, "heart_draw", 220, -120)
     set_par(heart, "pixeldat", heart_shader.name)
     set_resolution(heart)
-    setup_vectors(heart, ["uTime", "uBeatAge", "uPeriod", "uFlash"])
+    set_par(heart, "format", "rgba8fixed")
+    wire(heart_wave, heart, 0)
+    setup_vectors(heart, ["uHead", "uFlash"])
 
     switch = make(modes, switchTOP, "switch", 460, 40)
     wire(terminal, switch, 0)
