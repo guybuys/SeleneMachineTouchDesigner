@@ -43,6 +43,9 @@ STATE = {
     "last_mode": "",
     "beat_time": -1000.0,
     "beat_period": 0.8,
+    "beat_amp": 0.0,
+    "beat_strong": -1000.0,
+    "bpm_valid": False,
     "heart_trace": None,
     "heart_pos": 0.0,
     "heart_written": 0,
@@ -195,8 +198,18 @@ def apply_command(command):
         gap = now - previous if previous > 0.0 else 99.0
         # Two sixteenths at about 75 bpm: the pickup is softer, the second hit is the beat.
         amplitude = 1.0 if gap < 0.36 else 0.55
-        if 0.40 <= gap <= 1.6:
+        # Tempo follows the loud hits. The 0.2 s pair and the shorter gap after it are not the beat.
+        if amplitude >= 1.0:
+            strong_gap = now - STATE["beat_strong"] if STATE["beat_strong"] > 0.0 else 99.0
+            if 0.45 <= strong_gap <= 1.8:
+                STATE["beat_period"] = strong_gap
+                STATE["bpm_valid"] = True
+            STATE["beat_strong"] = now
+        elif STATE["beat_amp"] < 1.0 and 0.45 <= gap <= 1.8:
+            # Spaced single kicks, with no pickup pair, still set the rate.
             STATE["beat_period"] = gap
+            STATE["bpm_valid"] = True
+        STATE["beat_amp"] = amplitude
         STATE["beat_time"] = now
         _heart_kick(amplitude)
         return
@@ -309,7 +322,7 @@ def _uniform(glsl, name, *values):
 HEART_SAMPLES = 960
 HEART_SWEEP = 6.0
 # Shorter than the 0.2 s gap between the two sixteenths, so the pair stays separate.
-HEART_PULSE = 0.12
+HEART_PULSE = 0.19
 
 
 def heart_samples():
@@ -320,6 +333,15 @@ def heart_samples():
 def heart_head():
     _heart_ready()
     return (STATE["heart_pos"] % HEART_SAMPLES) / float(HEART_SAMPLES)
+
+
+def heart_bpm():
+    if not STATE["bpm_valid"]:
+        return -1.0
+    if _now() - STATE["beat_time"] > 3.0:
+        return -1.0
+    period = max(0.3, float(STATE["beat_period"]))
+    return 60.0 / period
 
 
 def _heart_ready():
@@ -335,13 +357,25 @@ def _heart_kick(amplitude):
     STATE["heart_pulses"].append({"at": STATE["heart_pos"], "amp": float(amplitude)})
 
 
+def _hump(age, start, duration):
+    if duration <= 0.0:
+        return 0.0
+    phase = (age - start) / duration
+    if phase < 0.0 or phase > 1.0:
+        return 0.0
+    return 0.5 - 0.5 * math.cos(2.0 * math.pi * phase)
+
+
 def _pulse_value(age, amplitude):
     if age < 0.0 or age > HEART_PULSE:
         return 0.0
-    # One rounded hump. A narrow gaussian drew a vertical needle on the slow sweep.
-    phase = age / HEART_PULSE
-    bump = 0.5 - 0.5 * math.cos(2.0 * math.pi * phase)
-    return amplitude * bump
+    # Compact monitor complex: small Q, R peak, S undershoot, then a short T bump.
+    # Raised cosines stay rounded. A needle was unreadable on the slow sweep.
+    q_wave = -0.12 * _hump(age, 0.000, 0.022)
+    r_wave = 1.00 * _hump(age, 0.012, 0.046)
+    s_wave = -0.40 * _hump(age, 0.050, 0.046)
+    t_wave = 0.26 * _hump(age, 0.112, 0.072)
+    return amplitude * (q_wave + r_wave + s_wave + t_wave)
 
 
 def _advance_heart(dt):
@@ -407,28 +441,30 @@ def _ensure_heart_trace():
         wave.outputConnectors[0].connect(heart.inputConnectors[0])
     if hasattr(heart.par, "format"):
         heart.par.format = "rgba8fixed"
-    # The sweep head is a new uniform. Old beat uniforms can stay unused.
-    named = False
+    # Sweep head and rate are the live uniforms. Older beat uniforms can stay unused.
+    _ensure_uniform(heart, "uHead")
+    _ensure_uniform(heart, "uBpm")
+
+
+def _ensure_uniform(glsl, name):
     for index in range(16):
-        name_par = getattr(heart.par, "vec%dname" % index, None)
+        name_par = getattr(glsl.par, "vec%dname" % index, None)
         if name_par is None:
-            break
-        if str(name_par.eval()) == "uHead":
-            named = True
-            break
-    if not named:
-        try:
-            if int(heart.seq.vec.numBlocks) < 5:
-                heart.seq.vec.numBlocks = 5
-        except Exception:
-            pass
-        for index in range(16):
-            name_par = getattr(heart.par, "vec%dname" % index, None)
-            if name_par is None:
-                break
-            if not str(name_par.eval()):
-                name_par.val = "uHead"
-                break
+            return
+        if str(name_par.eval()) == name:
+            return
+    try:
+        if int(glsl.seq.vec.numBlocks) < 6:
+            glsl.seq.vec.numBlocks = 6
+    except Exception:
+        pass
+    for index in range(16):
+        name_par = getattr(glsl.par, "vec%dname" % index, None)
+        if name_par is None:
+            return
+        if not str(name_par.eval()):
+            name_par.val = name
+            return
 
 
 def _update_trigger():
@@ -622,6 +658,7 @@ def _update_look(comp, dt):
     _uniform(scope, "uGain", 1.0)
     _ensure_heart_trace()
     _uniform(heart, "uHead", heart_head())
+    _uniform(heart, "uBpm", heart_bpm())
     _uniform(heart, "uFlash", STATE["flash"])
     _uniform(tube, "uTime", _now())
     barrel_amount = 0.0
@@ -664,6 +701,9 @@ def start():
         STATE["started"] = True
         STATE["last_tick"] = _now()
         STATE["beat_time"] = -1000.0
+        STATE["beat_amp"] = 0.0
+        STATE["beat_strong"] = -1000.0
+        STATE["bpm_valid"] = False
         STATE["heart_trace"] = None
         reload_playlist(force=True)
         song = current_song()

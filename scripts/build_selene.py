@@ -299,7 +299,7 @@ def build_modes(comp, root):
     set_resolution(heart)
     set_par(heart, "format", "rgba8fixed")
     wire(heart_wave, heart, 0)
-    setup_vectors(heart, ["uHead", "uFlash"])
+    setup_vectors(heart, ["uHead", "uFlash", "uBpm"])
 
     switch = make(modes, switchTOP, "switch", 460, 40)
     wire(terminal, switch, 0)
