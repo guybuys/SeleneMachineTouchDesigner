@@ -17,7 +17,7 @@ exec(open(project.folder + '/scripts/build_selene.py', encoding='utf-8').read())
 ```
 
 6. Als de Textport `Netwerk staat in /project1/selene` toont, sla het project opnieuw op.
-7. Selecteer `/project1/selene` en klik **Open screen**, of druk op **O**. Voor het echte scherm: zet de Window COMP op de gewenste monitor, Borders uit, en gebruik F1.
+7. Selecteer `/project1/selene` en klik **Open screen**, of druk op **O**. Het venster gaat naar het externe scherm, zonder randen. Het beeld van 1024×768 vult de hoogte en staat tegen de linkerkant. Rechts blijft een zwarte strook. Windows blijft op 1920×1080. TouchDesigner Non-Commercial rekent het samengestelde beeld tot maximaal 1280×1280; het venster schaalt dat daarna naar het scherm.
 
 Het bouwscript mag opnieuw gedraaid worden. Het vervangt `/project1/selene` en laat de rest van het project staan.
 
@@ -37,7 +37,7 @@ De timeline moet spelen. Staat die op pauze, dan beweegt het beeld niet.
 | K | Kick. De hartslagmonitor tekent een vlakke lijn en wijkt alleen uit bij een kick, met een korte ECG-vorm |
 | N | Snare, korte flits |
 | A | Wissel tussen testsignaal en audio-ingang |
-| O | Open het schermvenster |
+| O | Open het schermvenster op het externe scherm |
 
 Dezelfde bediening staat als parameters op `/project1/selene`. **Barrel amount** bepaalt hoe bol het glas staat. `0` is vlak, `0.10` is de standaard, hoger is boller.
 

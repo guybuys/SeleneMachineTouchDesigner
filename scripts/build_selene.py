@@ -357,9 +357,25 @@ def build_fx(comp, root, source):
 
     out = make(fx, nullTOP, "out", 1140, 40)
     wire(tube, out, 0)
-    out.display = True
-    out.viewer = True
-    return out
+
+    # The tube stays 1024x768. The show screen is wider, so the picture
+    # fills the height and sits against the left edge. The right strip stays free.
+    fit = make(fx, fitTOP, "screenfit", 1320, 40)
+    set_par(fit, "fit", "fitbest")
+    set_par(fit, "justifyh", "left")
+    set_par(fit, "justifyv", "center")
+    set_par(fit, "outputresolution", "custom")
+    set_par(fit, "resolutionw", 1920)
+    set_par(fit, "resolutionh", 1080)
+    set_par(fit, "resmult", False)
+    set_par(fit, "bgcolorr", 0.0)
+    set_par(fit, "bgcolorg", 0.0)
+    set_par(fit, "bgcolorb", 0.0)
+    set_par(fit, "bgcolora", 1.0)
+    wire(out, fit, 0)
+    fit.display = True
+    fit.viewer = True
+    return fit
 
 
 def build_io(comp, root):
@@ -426,15 +442,18 @@ def build():
     screen = make(comp, windowCOMP, "screen", 520, 360)
     set_par(screen, "winop", picture.path)
     set_par(screen, "title", "Selene Machine")
-    set_par(screen, "size", "custom")
-    set_par(screen, "winw", WIDTH)
-    set_par(screen, "winh", HEIGHT)
-    set_par(screen, "borders", True)
+    set_par(screen, "size", "fill")
+    set_par(screen, "borders", False)
+    set_par(screen, "ignoretaskbar", True)
+    set_par(screen, "dpiscaling", "native")
 
     perform = op("/perform")
     if perform is not None:
         set_par(perform, "winop", picture.path)
         set_par(perform, "borders", False)
+        set_par(perform, "size", "fill")
+        set_par(perform, "ignoretaskbar", True)
+        set_par(perform, "dpiscaling", "native")
 
     status.text = "Selene Machine gebouwd. Druk 1, 2 of 3 om een mode te kiezen."
     try:

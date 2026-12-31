@@ -290,10 +290,135 @@ def handle_pulse(name):
         _log(traceback.format_exc())
 
 
+def _monitors_dat():
+    io = op(ROOT + "/io")
+    if io is None:
+        return None
+    dat = io.op("monitors")
+    if dat is None:
+        dat = io.create(monitorsDAT, "monitors")
+        dat.nodeX = 220
+        dat.nodeY = -420
+    if hasattr(dat.par, "units"):
+        dat.par.units = "native"
+    return dat
+
+
+def _show_monitor():
+    # Prefer the external screen. The laptop stays free for the editor.
+    dat = _monitors_dat()
+    if dat is None:
+        return None
+    try:
+        dat.cook(force=True)
+    except Exception:
+        return None
+    if dat.numRows < 2 or dat.numCols < 2:
+        return None
+    headers = [str(dat[0, col].val) for col in range(dat.numCols)]
+    chosen = None
+    fallback = None
+    for row in range(1, dat.numRows):
+        values = {headers[col]: str(dat[row, col].val) for col in range(dat.numCols)}
+        if values.get("name", "").lower() == "bounds" or values.get("monitor", "").lower() == "bounds":
+            continue
+        try:
+            index = int(float(values.get("index", values.get("monitor", row - 1))))
+            width = int(float(values.get("width", 0)))
+            height = int(float(values.get("height", 0)))
+        except ValueError:
+            continue
+        if width < 640 or height < 480:
+            continue
+        item = {"index": index, "width": width, "height": height}
+        primary = values.get("primary", "0") in ("1", "true", "True")
+        if fallback is None or primary:
+            fallback = item
+        if not primary and chosen is None:
+            chosen = item
+    return chosen or fallback
+
+
+def _ensure_screen_fit():
+    fx = op(ROOT + "/fx")
+    source = op(ROOT + "/fx/out")
+    if fx is None or source is None:
+        return None
+    fit = fx.op("screenfit")
+    if fit is None:
+        fit = fx.create(fitTOP, "screenfit")
+        fit.nodeX = 1320
+        fit.nodeY = 40
+    if not fit.inputs or fit.inputs[0] != source:
+        source.outputConnectors[0].connect(fit.inputConnectors[0])
+    if hasattr(fit.par, "fit"):
+        fit.par.fit = "fitbest"
+    if hasattr(fit.par, "justifyh"):
+        fit.par.justifyh = "left"
+    if hasattr(fit.par, "justifyv"):
+        fit.par.justifyv = "center"
+    if hasattr(fit.par, "bgcolorr"):
+        fit.par.bgcolorr = 0.0
+        fit.par.bgcolorg = 0.0
+        fit.par.bgcolorb = 0.0
+        fit.par.bgcolora = 1.0
+    monitor = _show_monitor()
+    width = 1920
+    height = 1080
+    if monitor is not None:
+        width = monitor["width"]
+        height = monitor["height"]
+    if hasattr(fit.par, "outputresolution"):
+        fit.par.outputresolution = "custom"
+    if hasattr(fit.par, "resolutionw"):
+        fit.par.resolutionw = width
+        fit.par.resolutionh = height
+    # The laptop preference can shrink every TOP. Ask for the monitor size;
+    # a Non-Commercial key still caps the cook at 1280x1280.
+    if hasattr(fit.par, "resmult"):
+        fit.par.resmult = False
+    return fit
+
+
+def _place_window(window, monitor):
+    if window is None:
+        return
+    fit = _ensure_screen_fit()
+    if fit is not None and hasattr(window.par, "winop"):
+        window.par.winop = fit.path
+    if hasattr(window.par, "borders"):
+        window.par.borders = False
+    if hasattr(window.par, "ignoretaskbar"):
+        window.par.ignoretaskbar = True
+    if hasattr(window.par, "dpiscaling"):
+        window.par.dpiscaling = "native"
+    if hasattr(window.par, "size"):
+        window.par.size = "fill"
+    if monitor is None:
+        return
+    if hasattr(window.par, "justifyoffsetto"):
+        window.par.justifyoffsetto = "specifydisplay"
+    if hasattr(window.par, "display"):
+        window.par.display = monitor["index"]
+    elif hasattr(window.par, "monitor"):
+        window.par.monitor = monitor["index"]
+    if hasattr(window.par, "justifyh"):
+        window.par.justifyh = "center"
+    if hasattr(window.par, "justifyv"):
+        window.par.justifyv = "center"
+
+
 def open_screen():
     window = op(ROOT + "/screen")
     if window is None:
         return
+    monitor = _show_monitor()
+    _place_window(window, monitor)
+    perform = op("/perform")
+    if perform is not None:
+        _place_window(perform, monitor)
+    if hasattr(window.par, "winclose"):
+        window.par.winclose.pulse()
     window.par.winopen.pulse()
 
 
